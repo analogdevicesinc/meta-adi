@@ -151,24 +151,17 @@ runs:
       run: |
         source "${YOCTO_WORKSPACE}/venv/bin/activate"
         umask 022
-        build_cmd="bitbake ${IMAGE}"
+        if [[ "${BUILD_SDK}" == "true" ]]; then
+          build_cmd="bitbake ${IMAGE} ${IMAGE}:do_populate_sdk"
+        else
+          build_cmd="bitbake ${IMAGE}"
+        fi
         if [[ "${PREFETCH_SOURCES}" == "true" ]]; then
           fetch_targets="${IMAGE}"
           [[ "${BUILD_SDK}" == "true" ]] && fetch_targets+=" ${IMAGE}:do_populate_sdk"
           build_cmd="bitbake --runall=fetch ${fetch_targets} && ${build_cmd}"
         fi
         kas shell "${KAS_FILE}" -c "${build_cmd}" --update
-
-    - name: Build SDK
-      if: ${{ inputs.build-sdk == 'true' }}
-      shell: bash
-      env:
-        IMAGE: ${{ inputs.image }}
-        KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
-      run: |
-        source "${YOCTO_WORKSPACE}/venv/bin/activate"
-        umask 022
-        kas shell "${KAS_FILE}" -c "bitbake ${IMAGE} -c populate_sdk"
 
     - name: Summarize task timings
       if: ${{ !cancelled() }}
