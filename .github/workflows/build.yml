@@ -99,7 +99,7 @@ jobs:
 
       - name: Build
         id: build
-        uses: analogdevicesinc/meta-adi/build@ci
+        uses: analogdevicesinc/meta-adi/build@ci-buildstats
         with:
           machine: ${{ inputs.machine }}
           image: ${{ inputs.image }}
