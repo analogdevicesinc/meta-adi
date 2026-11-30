@@ -170,6 +170,31 @@ runs:
         umask 022
         kas shell "${KAS_FILE}" -c "bitbake ${IMAGE} -c populate_sdk"
 
+    - name: Collect task timings
+      id: timings
+      if: ${{ !cancelled() && github.event_name != 'release' }}
+      shell: bash
+      run: |
+        bs="${KAS_BUILD_DIR}/tmp/buildstats"
+        [[ -n "${KAS_BUILD_DIR}" && -d "$bs" ]] || { echo "::warning::No buildstats found in $bs"; exit 0; }
+        # One buildstats directory per bitbake invocation (image, SDK).
+        out="${YOCTO_WORKSPACE}/${ARTIFACT_NAME}.buildstats.tsv"
+        {
+          printf 'seconds\tbitbake-run\trecipe\ttask\n'
+          for run in "$bs"/*/; do
+            { grep -H "^Elapsed time" "$run"*/do_* 2>/dev/null || :; } |
+              sed -E "s#^$run([^/]+)/([^:]+):Elapsed time: ([0-9.]+) seconds.*#\3\t$(basename "$run")\t\1\t\2#"
+          done | sort -t$'\t' -k1,1 -rn
+        } > "$out"
+        echo "file=$out" >> "$GITHUB_OUTPUT"
+
+    - name: Upload task timings
+      uses: actions/upload-artifact@v7
+      if: ${{ !cancelled() && github.event_name != 'release' && steps.timings.outputs.file != '' }}
+      with:
+        name: ${{ env.ARTIFACT_NAME }}.buildstats
+        path: ${{ steps.timings.outputs.file }}
+
     - name: Collect build manifests
       if: ${{ inputs.upload-artifacts == 'true' }}
       shell: bash
