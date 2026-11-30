@@ -27,6 +27,10 @@ on:
         description: "Build the SDK installer for this image"
         type: boolean
         default: true
+      prefetch-sources:
+        description: "Fetch all sources before building"
+        type: boolean
+        default: true
       upload-artifacts:
         description: "Store image artifacts and expose them to cloudsmith"
         type: boolean
@@ -53,6 +57,9 @@ on:
         type: string
         required: true
       build-sdk:
+        type: boolean
+        default: true
+      prefetch-sources:
         type: boolean
         default: true
       upload-artifacts:
@@ -105,6 +112,7 @@ jobs:
           image: ${{ inputs.image }}
           build-config-file: ${{ inputs.build-config-file }}
           build-sdk: ${{ inputs.build-sdk }}
+          prefetch-sources: ${{ inputs.prefetch-sources }}
           upload-artifacts: ${{ inputs.upload-artifacts }}
           gh-token: ${{ steps.app-token.outputs.token || github.token }}
           cloudsmith-namespace: ${{ vars.CLOUDSMITH_NAMESPACE }}
