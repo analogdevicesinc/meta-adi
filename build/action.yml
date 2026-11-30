@@ -11,6 +11,9 @@ inputs:
   build-sdk:
     description: "Build the SDK installer for this image"
     default: 'true'
+  prefetch-sources:
+    description: "Fetch all sources before building, so that a token expiring mid-build cannot fail a fetch"
+    default: 'true'
   upload-artifacts:
     description: "Store image artifacts and expose them to cloudsmith"
     default: 'true'
@@ -136,13 +139,18 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
         BUILD_SDK: ${{ inputs.build-sdk }}
+        PREFETCH_SOURCES: ${{ inputs.prefetch-sources }}
         KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
       run: |
         source "${YOCTO_WORKSPACE}/venv/bin/activate"
         umask 022
-        fetch_targets="${IMAGE}"
-        [[ "${BUILD_SDK}" == "true" ]] && fetch_targets+=" ${IMAGE}:do_populate_sdk"
-        kas shell "${KAS_FILE}" -c "bitbake --runall=fetch ${fetch_targets} && bitbake ${IMAGE}" --update
+        build_cmd="bitbake ${IMAGE}"
+        if [[ "${PREFETCH_SOURCES}" == "true" ]]; then
+          fetch_targets="${IMAGE}"
+          [[ "${BUILD_SDK}" == "true" ]] && fetch_targets+=" ${IMAGE}:do_populate_sdk"
+          build_cmd="bitbake --runall=fetch ${fetch_targets} && ${build_cmd}"
+        fi
+        kas shell "${KAS_FILE}" -c "${build_cmd}" --update
 
     - name: Build SDK
       if: ${{ inputs.build-sdk == 'true' }}
