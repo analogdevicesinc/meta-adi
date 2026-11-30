@@ -170,6 +170,31 @@ runs:
         umask 022
         kas shell "${KAS_FILE}" -c "bitbake ${IMAGE} -c populate_sdk"
 
+    - name: Summarize task timings
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        MACHINE: ${{ inputs.machine }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        bs="${KAS_BUILD_DIR}/tmp/buildstats"
+        [[ -n "${KAS_BUILD_DIR}" && -d "$bs" ]] || { echo "::warning::No buildstats found in $bs"; exit 0; }
+        # One buildstats directory per bitbake invocation (prefetch, build).
+        {
+          echo "## Longest Yocto tasks (${MACHINE} / ${IMAGE})"
+          for run in "$bs"/*/; do
+            echo "### bitbake run $(basename "$run")"
+            echo
+            echo "| Seconds | Recipe | Task |"
+            echo "|--:|---|---|"
+            { grep -H "^Elapsed time" "$run"*/do_* 2>/dev/null || :; } |
+              sed -E "s#^$run([^/]+)/([^:]+):Elapsed time: ([0-9.]+) seconds.*#\3\t\1\t\2#" |
+              sort -t$'\t' -k1,1 -rn |
+              awk -F'\t' 'NR <= 25 { printf "| %.1f | `%s` | `%s` |\n", $1, $2, $3 }'
+            echo
+          done
+        } >> "$GITHUB_STEP_SUMMARY"
+
     - name: Collect build manifests
       if: ${{ inputs.upload-artifacts == 'true' }}
       shell: bash
