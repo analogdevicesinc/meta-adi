@@ -27,6 +27,10 @@ on:
         description: "Build the SDK installer for this image"
         type: boolean
         default: true
+      build-sbom:
+        description: "Generate the SPDX SBOM of this image"
+        type: boolean
+        default: true
       prefetch-sources:
         description: "Fetch all sources before building"
         type: boolean
@@ -57,6 +61,9 @@ on:
         type: string
         required: true
       build-sdk:
+        type: boolean
+        default: true
+      build-sbom:
         type: boolean
         default: true
       prefetch-sources:
@@ -112,6 +119,7 @@ jobs:
           image: ${{ inputs.image }}
           build-config-file: ${{ inputs.build-config-file }}
           build-sdk: ${{ inputs.build-sdk }}
+          build-sbom: ${{ inputs.build-sbom }}
           prefetch-sources: ${{ inputs.prefetch-sources }}
           upload-artifacts: ${{ inputs.upload-artifacts }}
           gh-token: ${{ steps.app-token.outputs.token || github.token }}
