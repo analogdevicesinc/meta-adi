@@ -86,6 +86,7 @@ runs:
 
         echo "KAS_WORK_DIR=${WORKSPACE}" >> $GITHUB_ENV
         echo "KAS_BUILD_DIR=${WORKSPACE}/build" >> $GITHUB_ENV
+        echo "KAS_REPO_REF_DIR=${YOCTO_CACHE_DIR}/kas-repos" >> $GITHUB_ENV
         # Override the kas config machine
         echo "KAS_MACHINE=${MACHINE}" >> $GITHUB_ENV
 
