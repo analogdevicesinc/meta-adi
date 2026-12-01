@@ -27,6 +27,14 @@ on:
         description: "Build the SDK installer for this image"
         type: boolean
         default: true
+      build-sbom:
+        description: "Generate the SPDX SBOM of this image"
+        type: boolean
+        default: true
+      prefetch-sources:
+        description: "Fetch all sources before building"
+        type: boolean
+        default: true
       upload-artifacts:
         description: "Store image artifacts and expose them to cloudsmith"
         type: boolean
@@ -53,6 +61,12 @@ on:
         type: string
         required: true
       build-sdk:
+        type: boolean
+        default: true
+      build-sbom:
+        type: boolean
+        default: true
+      prefetch-sources:
         type: boolean
         default: true
       upload-artifacts:
@@ -99,12 +113,14 @@ jobs:
 
       - name: Build
         id: build
-        uses: analogdevicesinc/meta-adi/build@ci
+        uses: analogdevicesinc/meta-adi/build@ci-build-time
         with:
           machine: ${{ inputs.machine }}
           image: ${{ inputs.image }}
           build-config-file: ${{ inputs.build-config-file }}
           build-sdk: ${{ inputs.build-sdk }}
+          build-sbom: ${{ inputs.build-sbom }}
+          prefetch-sources: ${{ inputs.prefetch-sources }}
           upload-artifacts: ${{ inputs.upload-artifacts }}
           gh-token: ${{ steps.app-token.outputs.token || github.token }}
           cloudsmith-namespace: ${{ vars.CLOUDSMITH_NAMESPACE }}
