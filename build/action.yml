@@ -6,6 +6,9 @@ inputs:
     description: "Yocto machine"
   image:
     description: "Yocto image"
+  distro:
+    description: "Yocto distro"
+    default: ""
   build-config-file:
     description: "kas config file, relative to the checkout"
   build-sdk:
@@ -30,7 +33,7 @@ inputs:
 outputs:
   artifact-name:
     description: "Base name of the uploaded artifacts"
-    value: ${{ steps.workspace.outputs.artifact-name }}
+    value: ${{ steps.artifact.outputs.artifact-name }}
 
 runs:
   using: 'composite'
@@ -62,12 +65,11 @@ runs:
       env:
         MACHINE: ${{ inputs.machine }}
         IMAGE: ${{ inputs.image }}
+        DISTRO: ${{ inputs.distro }}
       run: |
-        ARTIFACT_NAME=$(printf '%s-%s' "${MACHINE}" "${IMAGE}" | tr -cd '[:alnum:]._-')
-        echo "ARTIFACT_NAME=${ARTIFACT_NAME}" >> $GITHUB_ENV
-        echo "artifact-name=${ARTIFACT_NAME}" >> $GITHUB_OUTPUT
 
-        WORKSPACE="${GITHUB_WORKSPACE}/yocto-build-${GITHUB_RUN_ID}-${ARTIFACT_NAME}"
+        BUILD_NAME=$(printf '%s-%s' "${MACHINE}" "${IMAGE}" | tr -cd '[:alnum:]._-')
+        WORKSPACE="${GITHUB_WORKSPACE}/yocto-build-${GITHUB_RUN_ID}-${BUILD_NAME}"
         mkdir -p "${WORKSPACE}"
 
         [ -d "/cache" ] && YOCTO_CACHE_DIR="/cache/yocto" || YOCTO_CACHE_DIR="${GITHUB_WORKSPACE}/yocto-cache"
@@ -82,6 +84,8 @@ runs:
         echo "KAS_BUILD_DIR=${WORKSPACE}/build" >> $GITHUB_ENV
         # Override the kas config machine
         echo "KAS_MACHINE=${MACHINE}" >> $GITHUB_ENV
+        # Override the kas config distro, if requested
+        [[ -n "${DISTRO}" ]] && echo "KAS_DISTRO=${DISTRO}" >> $GITHUB_ENV || :
 
     - name: Install kas
       shell: bash
@@ -97,6 +101,26 @@ runs:
       run: |
         source "${YOCTO_WORKSPACE}/venv/bin/activate"
         kas checkout "${KAS_FILE}"
+
+    - name: Set artifact name
+      id: artifact
+      shell: bash
+      env:
+        MACHINE: ${{ inputs.machine }}
+        IMAGE: ${{ inputs.image }}
+        DISTRO: ${{ inputs.distro }}
+        KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
+      run: |
+        if [[ -z "${DISTRO}" ]]; then
+          source "${YOCTO_WORKSPACE}/venv/bin/activate"
+          DISTRO=$(kas dump --format json "${KAS_FILE}" |
+            python3 -c 'import json, sys; print(json.load(sys.stdin).get("distro") or "poky")' |
+            tr -cd '[:alnum:]._-')
+        fi
+        ARTIFACT_NAME=$(printf '%s-%s-%s' "${MACHINE}" "${DISTRO}" "${IMAGE}" | tr -cd '[:alnum:]._-')
+        echo "ARTIFACT_NAME=${ARTIFACT_NAME}" >> $GITHUB_ENV
+        echo "distro=${DISTRO}" >> $GITHUB_OUTPUT
+        echo "artifact-name=${ARTIFACT_NAME}" >> $GITHUB_OUTPUT
 
     - name: Configure persistent caches
       shell: bash
@@ -161,6 +185,7 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
         MACHINE: ${{ inputs.machine }}
+        DISTRO: ${{ steps.artifact.outputs.distro }}
         KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
       run: |
         # License manifests and the recipe/layer list of this image, under
@@ -185,7 +210,7 @@ runs:
         umask 022
         kas shell "${KAS_FILE}" -c "bitbake-layers show-recipes" > "$out/bitbake-layers.txt"
 
-        printf 'image=%s\nmachine=%s\n' "$IMAGE" "$MACHINE" > "$out/metadata.txt"
+        printf 'image=%s\nmachine=%s\ndistro=%s\n' "$IMAGE" "$MACHINE" "$DISTRO" > "$out/metadata.txt"
         ls -l "$out"
 
     - name: Upload Yocto images

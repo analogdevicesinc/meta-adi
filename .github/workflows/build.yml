@@ -19,6 +19,10 @@ on:
         description: "Yocto image"
         default: "adsp-sc5xx-minimal"
         required: true
+      distro:
+        description: "Yocto distro (empty to use the kas config distro)"
+        type: string
+        default: ""
       build-config-file:
         description: "kas config file, relative to the checkout"
         type: string
@@ -49,6 +53,9 @@ on:
       image:
         type: string
         required: true
+      distro:
+        type: string
+        default: ""
       build-config-file:
         type: string
         required: true
@@ -103,6 +110,7 @@ jobs:
         with:
           machine: ${{ inputs.machine }}
           image: ${{ inputs.image }}
+          distro: ${{ inputs.distro }}
           build-config-file: ${{ inputs.build-config-file }}
           build-sdk: ${{ inputs.build-sdk }}
           upload-artifacts: ${{ inputs.upload-artifacts }}
