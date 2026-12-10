@@ -14,6 +14,12 @@ inputs:
   build-sdk:
     description: "Build the SDK installer for this image"
     default: 'true'
+  build-sbom:
+    description: "Generate the SPDX SBOM of this image"
+    default: 'true'
+  prefetch-sources:
+    description: "Fetch all sources before building"
+    default: 'true'
   upload-artifacts:
     description: "Store image artifacts and expose them to cloudsmith"
     default: 'true'
@@ -82,6 +88,7 @@ runs:
 
         echo "KAS_WORK_DIR=${WORKSPACE}" >> $GITHUB_ENV
         echo "KAS_BUILD_DIR=${WORKSPACE}/build" >> $GITHUB_ENV
+        echo "KAS_REPO_REF_DIR=${YOCTO_CACHE_DIR}/kas-repos" >> $GITHUB_ENV
         # Override the kas config machine
         echo "KAS_MACHINE=${MACHINE}" >> $GITHUB_ENV
         # Override the kas config distro, if requested
@@ -126,6 +133,7 @@ runs:
       shell: bash
       env:
         CLOUDSMITH_SERVICE_SLUG: ${{ inputs.cloudsmith-service-slug }}
+        BUILD_SBOM: ${{ inputs.build-sbom }}
       run: |
         if [[ -n "${CLOUDSMITH_SERVICE_SLUG}" ]]; then
           cat > "${RUNNER_TEMP}/netrc" <<EOF
@@ -144,8 +152,11 @@ runs:
         BB_SRCREV_POLICY = "cache"
         EOF
 
+        if [[ "${BUILD_SBOM}" != "true" ]]; then
+          # oe-core inherits create-spdx by default, so it has to be removed
+          echo 'INHERIT:remove = "create-spdx create-spdx-3.0"' >> "${KAS_BUILD_DIR}/conf/auto.conf"
         # Generate an SPDX SBOM
-        if find "${KAS_WORK_DIR}" \( -path "${KAS_BUILD_DIR}" -o -path "${YOCTO_WORKSPACE}/venv" \) -prune \
+        elif find "${KAS_WORK_DIR}" \( -path "${KAS_BUILD_DIR}" -o -path "${YOCTO_WORKSPACE}/venv" \) -prune \
              -o -type f -name 'create-spdx-3.0.bbclass' -print | grep -q .; then
           cat >> "${KAS_BUILD_DIR}/conf/auto.conf" <<EOF
         INHERIT:remove = "create-spdx"
@@ -160,24 +171,47 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
         BUILD_SDK: ${{ inputs.build-sdk }}
+        PREFETCH_SOURCES: ${{ inputs.prefetch-sources }}
         KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
       run: |
         source "${YOCTO_WORKSPACE}/venv/bin/activate"
         umask 022
-        fetch_targets="${IMAGE}"
-        [[ "${BUILD_SDK}" == "true" ]] && fetch_targets+=" ${IMAGE}:do_populate_sdk"
-        kas shell "${KAS_FILE}" -c "bitbake --runall=fetch ${fetch_targets} && bitbake ${IMAGE}" --update
+        if [[ "${BUILD_SDK}" == "true" ]]; then
+          build_cmd="bitbake ${IMAGE} ${IMAGE}:do_populate_sdk"
+        else
+          build_cmd="bitbake ${IMAGE}"
+        fi
+        if [[ "${PREFETCH_SOURCES}" == "true" ]]; then
+          fetch_targets="${IMAGE}"
+          [[ "${BUILD_SDK}" == "true" ]] && fetch_targets+=" ${IMAGE}:do_populate_sdk"
+          build_cmd="bitbake --runall=fetch ${fetch_targets} && ${build_cmd}"
+        fi
+        kas shell "${KAS_FILE}" -c "${build_cmd}" --update
 
-    - name: Build SDK
-      if: ${{ inputs.build-sdk == 'true' }}
+    - name: Summarize task timings
+      if: ${{ !cancelled() }}
       shell: bash
       env:
+        MACHINE: ${{ inputs.machine }}
         IMAGE: ${{ inputs.image }}
-        KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
       run: |
-        source "${YOCTO_WORKSPACE}/venv/bin/activate"
-        umask 022
-        kas shell "${KAS_FILE}" -c "bitbake ${IMAGE} -c populate_sdk"
+        bs="${KAS_BUILD_DIR}/tmp/buildstats"
+        [[ -n "${KAS_BUILD_DIR}" && -d "$bs" ]] || { echo "::warning::No buildstats found in $bs"; exit 0; }
+        # One buildstats directory per bitbake invocation (prefetch, build).
+        {
+          echo "## Longest Yocto tasks (${MACHINE} / ${IMAGE})"
+          for run in "$bs"/*/; do
+            echo "### bitbake run $(basename "$run")"
+            echo
+            echo "| Seconds | Recipe | Task |"
+            echo "|--:|---|---|"
+            { grep -H "^Elapsed time" "$run"*/do_* 2>/dev/null || :; } |
+              sed -E "s#^$run([^/]+)/([^:]+):Elapsed time: ([0-9.]+) seconds.*#\3\t\1\t\2#" |
+              sort -t$'\t' -k1,1 -rn |
+              awk -F'\t' 'NR <= 25 { printf "| %.1f | `%s` | `%s` |\n", $1, $2, $3 }'
+            echo
+          done
+        } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Collect build manifests
       if: ${{ inputs.upload-artifacts == 'true' }}
