@@ -27,6 +27,10 @@ on:
         description: "kas config file, relative to the checkout"
         type: string
         required: true
+      build-variables:
+        description: "Space separated KEY=VALUE variables added to conf/auto.conf"
+        type: string
+        default: ""
       build-sdk:
         description: "Build the SDK installer for this image"
         type: boolean
@@ -59,6 +63,9 @@ on:
       build-config-file:
         type: string
         required: true
+      build-variables:
+        type: string
+        default: ""
       build-sdk:
         type: boolean
         default: true
@@ -112,6 +119,7 @@ jobs:
           image: ${{ inputs.image }}
           distro: ${{ inputs.distro }}
           build-config-file: ${{ inputs.build-config-file }}
+          build-variables: ${{ inputs.build-variables }}
           build-sdk: ${{ inputs.build-sdk }}
           upload-artifacts: ${{ inputs.upload-artifacts }}
           gh-token: ${{ steps.app-token.outputs.token || github.token }}

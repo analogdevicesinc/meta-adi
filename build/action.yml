@@ -11,6 +11,9 @@ inputs:
     default: ""
   build-config-file:
     description: "kas config file, relative to the checkout"
+  build-variables:
+    description: "Space separated KEY=VALUE variables added to conf/auto.conf"
+    default: ""
   build-sdk:
     description: "Build the SDK installer for this image"
     default: 'true'
@@ -109,6 +112,7 @@ runs:
         MACHINE: ${{ inputs.machine }}
         IMAGE: ${{ inputs.image }}
         DISTRO: ${{ inputs.distro }}
+        BUILD_VARIABLES: ${{ inputs.build-variables }}
         KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
       run: |
         if [[ -z "${DISTRO}" ]]; then
@@ -118,6 +122,11 @@ runs:
             tr -cd '[:alnum:]._-')
         fi
         ARTIFACT_NAME=$(printf '%s-%s-%s' "${MACHINE}" "${DISTRO}" "${IMAGE}" | tr -cd '[:alnum:]._-')
+        # Add variables to name to avoid artifact name collisions
+        read -rd '' -a vars <<< "${BUILD_VARIABLES}" || :
+        if (( ${#vars[@]} )); then
+          ARTIFACT_NAME+="-vars-$(printf '%s\n' "${vars[@]}")"
+        fi
         echo "ARTIFACT_NAME=${ARTIFACT_NAME}" >> $GITHUB_ENV
         echo "distro=${DISTRO}" >> $GITHUB_OUTPUT
         echo "artifact-name=${ARTIFACT_NAME}" >> $GITHUB_OUTPUT
@@ -155,6 +164,22 @@ runs:
           echo 'INHERIT += "create-spdx"' >> "${KAS_BUILD_DIR}/conf/auto.conf"
         fi
 
+    - name: Add build variables
+      if: ${{ inputs.build-variables != '' }}
+      shell: bash
+      env:
+        BUILD_VARIABLES: ${{ inputs.build-variables }}
+      run: |
+        re='^[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z0-9_.+-]+)*=[^"\\$]*$'
+        read -rd '' -a vars <<< "${BUILD_VARIABLES}" || :
+        for var in "${vars[@]}"; do
+          if [[ ! "${var}" =~ $re ]]; then
+            echo "::error::Invalid build variable '${var}', expected KEY=VALUE"
+            exit 1
+          fi
+          echo "${var%%=*} = \"${var#*=}\"" | tee -a "${KAS_BUILD_DIR}/conf/auto.conf"
+        done
+
     - name: Build image
       shell: bash
       env:
@@ -186,6 +211,7 @@ runs:
         IMAGE: ${{ inputs.image }}
         MACHINE: ${{ inputs.machine }}
         DISTRO: ${{ steps.artifact.outputs.distro }}
+        BUILD_VARIABLES: ${{ inputs.build-variables }}
         KAS_FILE: ${{ github.workspace }}/${{ inputs.build-config-file }}
       run: |
         # License manifests and the recipe/layer list of this image, under
@@ -211,6 +237,8 @@ runs:
         kas shell "${KAS_FILE}" -c "bitbake-layers show-recipes" > "$out/bitbake-layers.txt"
 
         printf 'image=%s\nmachine=%s\ndistro=%s\n' "$IMAGE" "$MACHINE" "$DISTRO" > "$out/metadata.txt"
+        read -rd '' -a vars <<< "${BUILD_VARIABLES}" || :
+        (( ${#vars[@]} )) && printf 'build-variables=%s\n' "${vars[*]}" >> "$out/metadata.txt" || :
         ls -l "$out"
 
     - name: Upload Yocto images
